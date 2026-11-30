@@ -28,7 +28,10 @@ pub fn audit_cbor(input: &[u8]) -> AuditReport {
             findings.push(Finding::error(
                 "CBOR002",
                 end,
-                format!("{} trailing byte(s) after top-level CBOR item", input.len() - end),
+                format!(
+                    "{} trailing byte(s) after top-level CBOR item",
+                    input.len() - end
+                ),
             ));
         }
     }
@@ -40,7 +43,12 @@ pub fn audit_cbor(input: &[u8]) -> AuditReport {
     }
 }
 
-fn parse_item(buf: &[u8], offset: usize, depth: usize, findings: &mut Vec<Finding>) -> Option<usize> {
+fn parse_item(
+    buf: &[u8],
+    offset: usize,
+    depth: usize,
+    findings: &mut Vec<Finding>,
+) -> Option<usize> {
     if depth > MAX_NESTING_DEPTH {
         findings.push(Finding::error(
             "CBOR003",
@@ -50,7 +58,11 @@ fn parse_item(buf: &[u8], offset: usize, depth: usize, findings: &mut Vec<Findin
         return None;
     }
     if offset >= buf.len() {
-        findings.push(Finding::error("CBOR004", offset, "unexpected EOF reading CBOR head"));
+        findings.push(Finding::error(
+            "CBOR004",
+            offset,
+            "unexpected EOF reading CBOR head",
+        ));
         return None;
     }
 
@@ -108,7 +120,11 @@ fn parse_item(buf: &[u8], offset: usize, depth: usize, findings: &mut Vec<Findin
                 return None;
             }
             if std::str::from_utf8(&buf[pos..end]).is_err() {
-                findings.push(Finding::error("CBOR007", pos, "invalid UTF-8 in CBOR text string"));
+                findings.push(Finding::error(
+                    "CBOR007",
+                    pos,
+                    "invalid UTF-8 in CBOR text string",
+                ));
             }
             Some(end)
         }
@@ -212,7 +228,10 @@ fn validate_major7(offset: usize, ai: u8, val: u64, findings: &mut Vec<Finding>)
                 findings.push(Finding::error(
                     "CBOR006",
                     offset,
-                    format!("non-canonical CBOR float16 NaN (0x{:04x}, expected 0x7e00)", bits),
+                    format!(
+                        "non-canonical CBOR float16 NaN (0x{:04x}, expected 0x7e00)",
+                        bits
+                    ),
                 ));
             }
         }
@@ -260,7 +279,6 @@ fn validate_major7(offset: usize, ai: u8, val: u64, findings: &mut Vec<Finding>)
 
 /// Returns true iff an IEEE-754 binary32 bit pattern (non-NaN) converts losslessly to binary16.
 fn f32_fits_in_f16(bits: u32) -> bool {
-    let sign = (bits >> 31) & 1;
     let exp = ((bits >> 23) & 0xFF) as i32;
     let frac = bits & 0x007F_FFFF;
 
@@ -282,7 +300,6 @@ fn f32_fits_in_f16(bits: u32) -> bool {
         let shift = (-14 - unbiased) as u32;
         let full_sig = 0x0080_0000u32 | frac;
         let mask = (1u32 << (13 + shift)) - 1;
-        let _ = sign;
         (full_sig & mask) == 0
     } else {
         false
@@ -302,7 +319,11 @@ fn decode_arg(
         0..=23 => Some((u64::from(ai), pos)),
         24 => {
             if pos + 1 > buf.len() {
-                findings.push(Finding::error("CBOR004", pos, "truncated 1-byte CBOR argument"));
+                findings.push(Finding::error(
+                    "CBOR004",
+                    pos,
+                    "truncated 1-byte CBOR argument",
+                ));
                 return None;
             }
             let v = u64::from(buf[pos]);
@@ -310,14 +331,21 @@ fn decode_arg(
                 findings.push(Finding::error(
                     "CBOR006",
                     offset,
-                    format!("non-minimal CBOR encoding (1-byte arg for value {} < 24)", v),
+                    format!(
+                        "non-minimal CBOR encoding (1-byte arg for value {} < 24)",
+                        v
+                    ),
                 ));
             }
             Some((v, pos + 1))
         }
         25 => {
             if pos + 2 > buf.len() {
-                findings.push(Finding::error("CBOR004", pos, "truncated 2-byte CBOR argument"));
+                findings.push(Finding::error(
+                    "CBOR004",
+                    pos,
+                    "truncated 2-byte CBOR argument",
+                ));
                 return None;
             }
             let v = u64::from(u16::from_be_bytes([buf[pos], buf[pos + 1]]));
@@ -325,14 +353,21 @@ fn decode_arg(
                 findings.push(Finding::error(
                     "CBOR006",
                     offset,
-                    format!("non-minimal CBOR encoding (2-byte arg for value {} <= 255)", v),
+                    format!(
+                        "non-minimal CBOR encoding (2-byte arg for value {} <= 255)",
+                        v
+                    ),
                 ));
             }
             Some((v, pos + 2))
         }
         26 => {
             if pos + 4 > buf.len() {
-                findings.push(Finding::error("CBOR004", pos, "truncated 4-byte CBOR argument"));
+                findings.push(Finding::error(
+                    "CBOR004",
+                    pos,
+                    "truncated 4-byte CBOR argument",
+                ));
                 return None;
             }
             let v = u64::from(u32::from_be_bytes([
@@ -345,14 +380,21 @@ fn decode_arg(
                 findings.push(Finding::error(
                     "CBOR006",
                     offset,
-                    format!("non-minimal CBOR encoding (4-byte arg for value {} <= 65535)", v),
+                    format!(
+                        "non-minimal CBOR encoding (4-byte arg for value {} <= 65535)",
+                        v
+                    ),
                 ));
             }
             Some((v, pos + 4))
         }
         27 => {
             if pos + 8 > buf.len() {
-                findings.push(Finding::error("CBOR004", pos, "truncated 8-byte CBOR argument"));
+                findings.push(Finding::error(
+                    "CBOR004",
+                    pos,
+                    "truncated 8-byte CBOR argument",
+                ));
                 return None;
             }
             let v = u64::from_be_bytes([
@@ -369,7 +411,10 @@ fn decode_arg(
                 findings.push(Finding::error(
                     "CBOR006",
                     offset,
-                    format!("non-minimal CBOR encoding (8-byte arg for value {} <= 2^32-1)", v),
+                    format!(
+                        "non-minimal CBOR encoding (8-byte arg for value {} <= 2^32-1)",
+                        v
+                    ),
                 ));
             }
             Some((v, pos + 8))
@@ -386,7 +431,10 @@ mod tests {
     fn rejects_u64_max_length_overflow_fail_closed() {
         // 5B FF FF FF FF FF FF FF FF -> major 2 (bstr), ai=27, len=u64::MAX
         let report = audit_cbor(&[0x5B, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
-        assert!(!report.findings.is_empty(), "must fail closed on u64::MAX length");
+        assert!(
+            !report.findings.is_empty(),
+            "must fail closed on u64::MAX length"
+        );
         assert!(report.findings.iter().any(|f| f.rule_id == "CBOR004"));
     }
 
@@ -396,7 +444,10 @@ mod tests {
         assert!(audit_cbor(&[0xF9, 0x00, 0x00]).findings.is_empty());
         assert!(audit_cbor(&[0xF9, 0x7E, 0x00]).findings.is_empty());
         // Non-canonical f16 NaN payload (F9 7E 01)
-        assert!(audit_cbor(&[0xF9, 0x7E, 0x01]).findings.iter().any(|f| f.rule_id == "CBOR006"));
+        assert!(audit_cbor(&[0xF9, 0x7E, 0x01])
+            .findings
+            .iter()
+            .any(|f| f.rule_id == "CBOR006"));
         // Non-canonical f64 1.0 (FB 3F F0 00 00 00 00 00 00) must be rejected
         assert!(
             audit_cbor(&[0xFB, 0x3F, 0xF0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])

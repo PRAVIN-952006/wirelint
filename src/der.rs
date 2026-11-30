@@ -30,7 +30,10 @@ pub fn audit_der(input: &[u8]) -> AuditReport {
             findings.push(Finding::error(
                 "DER002",
                 end,
-                format!("{} trailing byte(s) after top-level DER element", input.len() - end),
+                format!(
+                    "{} trailing byte(s) after top-level DER element",
+                    input.len() - end
+                ),
             ));
         }
     }
@@ -42,17 +45,29 @@ pub fn audit_der(input: &[u8]) -> AuditReport {
     }
 }
 
-fn parse_tlv(buf: &[u8], offset: usize, depth: usize, findings: &mut Vec<Finding>) -> Option<usize> {
+fn parse_tlv(
+    buf: &[u8],
+    offset: usize,
+    depth: usize,
+    findings: &mut Vec<Finding>,
+) -> Option<usize> {
     if depth > MAX_NESTING_DEPTH {
         findings.push(Finding::error(
             "DER003",
             offset,
-            format!("ASN.1 nesting depth exceeds maximum ({})", MAX_NESTING_DEPTH),
+            format!(
+                "ASN.1 nesting depth exceeds maximum ({})",
+                MAX_NESTING_DEPTH
+            ),
         ));
         return None;
     }
     if offset >= buf.len() {
-        findings.push(Finding::error("DER004", offset, "unexpected EOF reading DER tag"));
+        findings.push(Finding::error(
+            "DER004",
+            offset,
+            "unexpected EOF reading DER tag",
+        ));
         return None;
     }
 
@@ -64,7 +79,11 @@ fn parse_tlv(buf: &[u8], offset: usize, depth: usize, findings: &mut Vec<Finding
     // High-tag-number form (X.690 §8.1.2.4)
     if tag_num == 0x1F {
         if pos >= buf.len() {
-            findings.push(Finding::error("DER004", pos, "truncated high-tag-number encoding"));
+            findings.push(Finding::error(
+                "DER004",
+                pos,
+                "truncated high-tag-number encoding",
+            ));
             return None;
         }
         if buf[pos] == 0x80 {
@@ -78,14 +97,22 @@ fn parse_tlv(buf: &[u8], offset: usize, depth: usize, findings: &mut Vec<Finding
         let mut tag_octets = 0usize;
         loop {
             if pos >= buf.len() {
-                findings.push(Finding::error("DER004", pos, "unterminated high-tag-number"));
+                findings.push(Finding::error(
+                    "DER004",
+                    pos,
+                    "unterminated high-tag-number",
+                ));
                 return None;
             }
             let b = buf[pos];
             pos += 1;
             tag_octets += 1;
             if tag_octets > 5 {
-                findings.push(Finding::error("DER005", offset, "high-tag-number exceeds 35 bits"));
+                findings.push(Finding::error(
+                    "DER005",
+                    offset,
+                    "high-tag-number exceeds 35 bits",
+                ));
                 return None;
             }
             decoded_tag = (decoded_tag << 7) | u64::from(b & 0x7F);
@@ -104,7 +131,11 @@ fn parse_tlv(buf: &[u8], offset: usize, depth: usize, findings: &mut Vec<Finding
 
     // Length octets (X.690 §8.1.3 & §10.1)
     if pos >= buf.len() {
-        findings.push(Finding::error("DER004", pos, "unexpected EOF reading DER length"));
+        findings.push(Finding::error(
+            "DER004",
+            pos,
+            "unexpected EOF reading DER length",
+        ));
         return None;
     }
     let len_byte = buf[pos];
@@ -125,12 +156,19 @@ fn parse_tlv(buf: &[u8], offset: usize, depth: usize, findings: &mut Vec<Finding
             findings.push(Finding::error(
                 "DER007",
                 pos - 1,
-                format!("invalid or excessive DER length octet count ({})", num_octets),
+                format!(
+                    "invalid or excessive DER length octet count ({})",
+                    num_octets
+                ),
             ));
             return None;
         }
         if pos + num_octets > buf.len() {
-            findings.push(Finding::error("DER004", pos, "truncated long-form DER length"));
+            findings.push(Finding::error(
+                "DER004",
+                pos,
+                "truncated long-form DER length",
+            ));
             return None;
         }
         if buf[pos] == 0x00 {
@@ -162,7 +200,7 @@ fn parse_tlv(buf: &[u8], offset: usize, depth: usize, findings: &mut Vec<Finding
                 "DER004",
                 pos,
                 format!(
-                    "DER content length {} exceeds remaining buffer ({} bytes)",
+                    "DER content length {} exceeds the {} byte(s) remaining in the enclosing element",
                     length,
                     buf.len().saturating_sub(pos)
                 ),
@@ -183,17 +221,23 @@ fn parse_tlv(buf: &[u8], offset: usize, depth: usize, findings: &mut Vec<Finding
             findings.push(Finding::error(
                 "DER009",
                 offset,
-                format!("constructed encoding forbidden in DER for universal tag 0x{:02x}", tag_num),
+                format!(
+                    "constructed encoding forbidden in DER for universal tag 0x{:02x}",
+                    tag_num
+                ),
             ));
         }
         let is_set = first_tag == 0x31;
+        // Children are parsed against this element's content only. A child whose declared
+        // length runs past the end of its parent is a truncation error, not a valid encoding.
+        let parent = &buf[..content_end];
         let mut prev_child: Option<&[u8]> = None;
         let mut child_pos = pos;
         while child_pos < content_end {
-            match parse_tlv(buf, child_pos, depth + 1, findings) {
+            match parse_tlv(parent, child_pos, depth + 1, findings) {
                 Some(next) if next > child_pos => {
                     if is_set {
-                        let curr = &buf[child_pos..next];
+                        let curr = &parent[child_pos..next];
                         if let Some(prev) = prev_child {
                             if prev > curr {
                                 findings.push(Finding::error(
@@ -219,11 +263,23 @@ fn parse_tlv(buf: &[u8], offset: usize, depth: usize, findings: &mut Vec<Finding
 
 fn check_universal_primitive(tag: u8, offset: usize, content: &[u8], findings: &mut Vec<Finding>) {
     match tag {
+        0x00 => {
+            // X.690 §8.1.5: end-of-contents octets only terminate indefinite-length encodings,
+            // which DER forbids, so universal tag 0 can never appear in DER.
+            findings.push(Finding::error(
+                "DER009",
+                offset,
+                "universal tag 0 (end-of-contents) is forbidden in DER",
+            ));
+        }
         0x08 | 0x0B | 0x10 | 0x11 | 0x1D => {
             findings.push(Finding::error(
                 "DER009",
                 offset,
-                format!("primitive encoding forbidden in DER for universal tag 0x{:02x}", tag),
+                format!(
+                    "primitive encoding forbidden in DER for universal tag 0x{:02x}",
+                    tag
+                ),
             ));
         }
         TAG_BOOLEAN => {
@@ -252,7 +308,11 @@ fn check_universal_primitive(tag: u8, offset: usize, content: &[u8], findings: &
         }
         TAG_BIT_STRING => {
             if content.is_empty() {
-                findings.push(Finding::error("DER012", offset, "empty DER BIT STRING (missing unused-bits octet)"));
+                findings.push(Finding::error(
+                    "DER012",
+                    offset,
+                    "empty DER BIT STRING (missing unused-bits octet)",
+                ));
             } else {
                 let unused = content[0];
                 if unused > 7 {
@@ -281,12 +341,20 @@ fn check_universal_primitive(tag: u8, offset: usize, content: &[u8], findings: &
         }
         TAG_NULL => {
             if !content.is_empty() {
-                findings.push(Finding::error("DER013", offset, "DER NULL must have length 0"));
+                findings.push(Finding::error(
+                    "DER013",
+                    offset,
+                    "DER NULL must have length 0",
+                ));
             }
         }
         TAG_OID => {
             if content.is_empty() {
-                findings.push(Finding::error("DER014", offset, "empty DER OBJECT IDENTIFIER"));
+                findings.push(Finding::error(
+                    "DER014",
+                    offset,
+                    "empty DER OBJECT IDENTIFIER",
+                ));
             } else {
                 let mut i = 0;
                 while i < content.len() {
@@ -314,7 +382,11 @@ fn check_universal_primitive(tag: u8, offset: usize, content: &[u8], findings: &
             }
         }
         TAG_UTF8_STRING if std::str::from_utf8(content).is_err() => {
-            findings.push(Finding::error("DER015", offset, "invalid UTF-8 inside DER UTF8String"));
+            findings.push(Finding::error(
+                "DER015",
+                offset,
+                "invalid UTF-8 inside DER UTF8String",
+            ));
         }
         _ => {}
     }
@@ -335,7 +407,10 @@ mod tests {
         assert!(non_minimal.findings.iter().any(|f| f.rule_id == "DER014"));
 
         let valid_multibyte = audit_der(&[0x06, 0x03, 0x81, 0x80, 0x50]);
-        assert!(valid_multibyte.is_clean(), "valid OID 2.16384 must not trigger DER014");
+        assert!(
+            valid_multibyte.is_clean(),
+            "valid OID 2.16384 must not trigger DER014"
+        );
     }
 
     #[test]
@@ -361,5 +436,29 @@ mod tests {
         // Sorted SET OF: INTEGER 1 before INTEGER 2
         let sorted_set = audit_der(&[0x31, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x02]);
         assert!(sorted_set.is_clean());
+    }
+
+    #[test]
+    fn rejects_child_extending_past_parent_content() {
+        // Outer SEQUENCE (6 bytes) holds an inner SEQUENCE of length 2 whose OCTET STRING
+        // child declares 2 content bytes. Those bytes lie outside the inner SEQUENCE.
+        let overflow = audit_der(&[0x30, 0x06, 0x30, 0x02, 0x04, 0x02, 0x05, 0x00]);
+        assert!(!overflow.is_clean());
+        assert!(overflow
+            .findings
+            .iter()
+            .any(|f| f.rule_id == "DER004" && f.offset == 6));
+
+        // The correctly nested encoding of the same values stays clean.
+        let nested = audit_der(&[0x30, 0x06, 0x30, 0x04, 0x04, 0x02, 0x05, 0x00]);
+        assert!(nested.is_clean(), "{:?}", nested.findings);
+    }
+
+    #[test]
+    fn rejects_end_of_contents_tag() {
+        for input in [&[0x00, 0x00][..], &[0x30, 0x04, 0x00, 0x00, 0x05, 0x00]] {
+            let report = audit_der(input);
+            assert!(report.findings.iter().any(|f| f.rule_id == "DER009"));
+        }
     }
 }

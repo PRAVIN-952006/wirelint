@@ -27,9 +27,14 @@ runs:
     - name: Set up Rust toolchain
       uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
 
+    # Build from the action directory so the caller's rust-toolchain.toml and
+    # .cargo/config.toml do not apply, and pin the target directory so CARGO_TARGET_DIR
+    # cannot move the binary.
     - name: Build wirelint (zero external crates)
       shell: bash
-      run: cargo build --release --manifest-path "${{ github.action_path }}/Cargo.toml"
+      run: |
+        cd "$GITHUB_ACTION_PATH"
+        cargo build --release --target-dir "$GITHUB_ACTION_PATH/target"
 
     - name: Run wirelint audit
       shell: bash
@@ -39,7 +44,7 @@ runs:
         WIRELINT_CRIT: ${{ inputs.crit }}
         WIRELINT_SARIF_FILE: ${{ inputs.sarif-file }}
       run: |
-        BIN="${{ github.action_path }}/target/release/wirelint"
+        BIN="$GITHUB_ACTION_PATH/target/release/wirelint"
         ARGS=(audit --format "$WIRELINT_FORMAT" "$WIRELINT_PATH")
         if [ -n "$WIRELINT_CRIT" ]; then
           ARGS+=(--crit "$WIRELINT_CRIT")

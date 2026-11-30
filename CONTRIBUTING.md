@@ -4,5 +4,9 @@ Contributions—especially new RFC canonicalization rules, differential test vec
 
 ## Development Rules
 1. Keep `[dependencies]` strictly empty in `Cargo.toml` (Rust `std` only).
-2. All parsers must be bounds-checked, recursion-capped, and panic-free on arbitrary untrusted byte slices.
-3. Run `cargo clippy --all-targets -- -D warnings`, `cargo test`, and `cargo run --release -- self-test` before opening a PR.
+2. All parsers must be bounds-checked, recursion-capped, and panic-free on arbitrary untrusted byte slices. Add inputs that reproduce a bug to `tests/mutation.rs` or `tests/limits.rs`.
+3. Before opening a PR, run:
+   - `cargo fmt --check`
+   - `cargo clippy --all-targets -- -D warnings`
+   - `cargo test --all-targets` and `cargo test --release`
+   - `cargo bench --bench throughput` if you change a parser's hot path

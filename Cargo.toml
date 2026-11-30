@@ -1,14 +1,20 @@
 [package]
 name = "wirelint"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
 description = "Zero-dependency Rust structural auditor for cryptographic wire formats (ASN.1 DER, RFC 7515 JWS/JWT, RFC 8949/8152 COSE CBOR)"
 license = "MIT"
 repository = "https://github.com/PRAVIN-952006/wirelint"
+readme = "README.md"
 keywords = ["cryptography", "security", "asn1", "jws", "cbor"]
 categories = ["cryptography", "command-line-utilities", "parser-implementations"]
+exclude = ["/.github", "/assets", "/action.yml", "/.gitignore"]
 
 [dependencies]
+
+[[bench]]
+name = "throughput"
+harness = false
 
 [profile.release]
 lto = true
